@@ -116,9 +116,9 @@ public class AppTest {
             onView(withContentDescription("方案名称（最多 24 字）")).perform(typeText("My workout"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());shot("19-save-plan-name");
             onView(withContentDescription("方案名称（最多 24 字）")).check(matches(withText("My workout")));
             onView(withText("保存")).perform(click());assertTrue("Saved plans: "+Store.plans(context),Store.plans(context).has("My workout"));
-            onView(withText("切换方案")).perform(click());onView(withText("模板 · 下肢训练")).perform(click());
+            onView(withText("切换方案")).perform(click());onView(withText("模板 · 下肢训练")).perform(scrollTo(),click());
             onView(withText("使用方案")).perform(click());assertEquals("深蹲",Store.load(context).get(0).name);
-            onView(withText("切换方案")).perform(click());onView(withText("已保存 · My workout")).perform(click());
+            onView(withText("切换方案")).perform(click());onView(withText("已保存 · My workout")).perform(scrollTo(),click());
             onView(withText("使用方案")).perform(click());assertEquals("平板支撑",Store.load(context).get(0).name);
             onView(withText("开始训练 →")).perform(click());skipPreparation();SystemClock.sleep(500);
             onView(withContentDescription("返回训练计划")).perform(click());onView(withText("切换方案")).perform(click());
@@ -287,7 +287,6 @@ public class AppTest {
     @Test public void landscapeSplitsThePagesAndPortraitLockTurnsBack()throws Exception{
         Store.save(context,Arrays.asList(new Workout.Item("横屏验证",30,2,20,10)));
         android.app.UiAutomation automation=InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        boolean auto=android.provider.Settings.System.getInt(context.getContentResolver(),android.provider.Settings.System.ACCELEROMETER_ROTATION,0)==1;
         try(ActivityScenario<MainActivity> a=ActivityScenario.launch(MainActivity.class)){
             automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90);awaitOrientation(a,android.content.res.Configuration.ORIENTATION_LANDSCAPE);shot("22-landscape-plan");
             // The summary and the start button have their own pane, left of the list.
@@ -303,9 +302,9 @@ public class AppTest {
             onView(withContentDescription("锁定竖屏")).perform(click());assertFalse(Store.prefs(context).getBoolean("lock_portrait",true));
             a.onActivity(activity->assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,activity.getRequestedOrientation()));
             automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90);awaitOrientation(a,android.content.res.Configuration.ORIENTATION_LANDSCAPE);
+            automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0);awaitOrientation(a,android.content.res.Configuration.ORIENTATION_PORTRAIT);
         }finally{
-            // Later tests expect the upright screen, with auto-rotation left as it was found.
-            automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0);SystemClock.sleep(1500);if(auto)automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE);
+            automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0);SystemClock.sleep(500);
         }
     }
     @Test public void savedPlanEditsAutoSaveAcrossPlanSwitches()throws Exception{
@@ -323,7 +322,7 @@ public class AppTest {
             assertEquals(60,Store.load(context).get(0).seconds);
             assertEquals(60,Store.openBook(context).saved.get("Plan A").get(0).seconds);
 
-            onView(withText("切换方案")).perform(click());onView(withText("模板 · 下肢训练")).perform(click());onView(withText("使用方案")).perform(click());
+            onView(withText("切换方案")).perform(click());onView(withText("模板 · 下肢训练")).perform(scrollTo(),click());onView(withText("使用方案")).perform(click());
             assertNull(Store.activePlan(context));assertEquals(60,Store.openBook(context).saved.get("Plan A").get(0).seconds);
 
             onView(withText("保存方案")).perform(click());
@@ -357,7 +356,7 @@ public class AppTest {
             onView(withText("保存")).perform(click());
             onView(withText("未保存的修改 · 点击保存方案，或在切换时保存")).check(matches(isDisplayed()));
 
-            onView(withText("切换方案")).perform(click());onView(withText("模板 · 下肢训练")).perform(click());
+            onView(withText("切换方案")).perform(click());onView(withText("模板 · 下肢训练")).perform(scrollTo(),click());
             onView(withText("当前修改尚未保存")).check(matches(isDisplayed()));shot("26-unsaved-switch-guard");
             onView(withText("保存为方案并切换")).perform(click());
             onView(withContentDescription("方案名称（最多 24 字）")).check(matches(withText("全身基础")));
