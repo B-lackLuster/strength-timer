@@ -310,8 +310,7 @@ public class AppTest {
     @Test public void savedPlanEditsAutoSaveAcrossPlanSwitches()throws Exception{
         try(ActivityScenario<MainActivity> a=ActivityScenario.launch(MainActivity.class)){
             onView(withText("保存方案")).perform(click());
-            onView(withContentDescription("方案名称（最多 24 字）")).perform(scrollTo(),click());SystemClock.sleep(400);
-            onView(withContentDescription("方案名称（最多 24 字）")).perform(typeText("Plan A"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            onView(withContentDescription("方案名称（最多 24 字）")).perform(scrollTo(),replaceText("Plan A"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
             onView(withText("保存")).perform(click());
             onView(withText("当前方案 · Plan A · 修改自动保存")).check(matches(isDisplayed()));
             onView(withText("另存方案")).check(matches(isDisplayed()));
@@ -326,8 +325,7 @@ public class AppTest {
             assertNull(Store.activePlan(context));assertEquals(60,Store.openBook(context).saved.get("Plan A").get(0).seconds);
 
             onView(withText("保存方案")).perform(click());
-            onView(withContentDescription("方案名称（最多 24 字）")).perform(scrollTo(),click());SystemClock.sleep(400);
-            onView(withContentDescription("方案名称（最多 24 字）")).perform(typeText("Plan B"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            onView(withContentDescription("方案名称（最多 24 字）")).perform(scrollTo(),replaceText("Plan B"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
             onView(withText("保存")).perform(click());
             onView(withText("深蹲")).perform(click());
             onView(withText("1分30秒")).perform(scrollTo(),click());
