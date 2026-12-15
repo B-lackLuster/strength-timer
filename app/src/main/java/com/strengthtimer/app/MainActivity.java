@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
     private TextView text(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER_VERTICAL);t.setPadding(0,dp(3),0,dp(3));return t;}
     private TextView bold(String value,int size,int color){TextView t=text(value,size,color);t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private void buttonStyle(TextView button,int color){button.setTextColor(color==ACCENT?BG:TEXT);button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),background(color,16),background(Color.WHITE,16)));}
+    private void selectedCardStyle(TextView button){GradientDrawable bg=new GradientDrawable();bg.setColor(CARD);bg.setCornerRadius(dp(16));bg.setStroke(dp(2),ACCENT);button.setTextColor(TEXT);button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),bg,background(Color.WHITE,16)));}
     private TextView button(String value,int color,Runnable action){TextView t=bold(value,15,TEXT);t.setGravity(Gravity.CENTER);t.setMinHeight(dp(48));t.setPadding(dp(14),dp(10),dp(14),dp(10));buttonStyle(t,color);t.setFocusable(true);t.setOnClickListener(v->action.run());return t;}
     private View metric(String label,String value,int color){LinearLayout box=column();box.setPadding(dp(12),dp(14),dp(12),dp(14));box.setBackground(background(CARD,16));TextView number=bold(value,22,color);number.setAutoSizeTextTypeUniformWithConfiguration(12,22,1,android.util.TypedValue.COMPLEX_UNIT_SP);box.addView(number,new LinearLayout.LayoutParams(-1,dp(30)));box.addView(text(label,12,MUTED));return box;}
     private void gap(LinearLayout v,int h){Space s=new Space(this);v.addView(s,new LinearLayout.LayoutParams(1,dp(h)));}
@@ -128,7 +129,13 @@ public class MainActivity extends Activity {
         List<Workout.Stage> stages=Workout.compileSession(plan);long seconds=0;int sets=0;for(Workout.Stage s:stages){seconds+=s.seconds;if(s.exercise())sets++;}
         int exercises=0,manuals=0;for(Workout.Item item:plan)if(!item.rest){exercises++;if(item.manual)manuals++;}
         LinearLayout stats=row();weighted(stats,metric("训练动作",String.valueOf(exercises),TEXT));weighted(stats,metric("目标组数",String.valueOf(sets),ACCENT));weighted(stats,metric(manuals>0?"固定用时":"预计用时",time((int)seconds),TEXT));intro.addView(stats);if(manuals>0)intro.addView(text("另含 "+manuals+" 个次数动作，完成时间由你决定。",12,MUTED));gap(intro,wide?10:16);
-        LinearLayout library=row();weighted(library,button("切换方案",CARD,()->choosePlan()));weighted(library,button("保存方案",CARD,()->savePlan()));intro.addView(library);if(!wide)gap(intro,18);
+        PlanBook book=Store.openBook(this);String activeName=book.activePlan,activeTemplate=book.activeTemplate;boolean unsaved=book.hasUnsavedChanges();
+        LinearLayout library=row();weighted(library,button("切换方案",CARD,()->choosePlan()));weighted(library,button(activeName!=null?"另存方案":"保存方案",CARD,()->savePlan()));intro.addView(library);
+        if(activeName!=null&&setsCount()>0){gap(intro,6);intro.addView(text("当前方案 · "+activeName+" · 修改自动保存",12,ACCENT));}
+        else if(activeName!=null){gap(intro,6);intro.addView(text("当前方案 · "+activeName+" · 添加动作后自动保存",12,ORANGE));}
+        else if(unsaved){gap(intro,6);intro.addView(text("未保存的修改 · 点击保存方案，或在切换时保存",12,ORANGE));}
+        else if(activeTemplate!=null){gap(intro,6);intro.addView(text("当前模板 · "+activeTemplate+" · 保存为方案后修改自动保存",12,MUTED));}
+        if(!wide)gap(intro,14);
         content.addView(bold("训练清单",18,TEXT));gap(content,10);
         if(plan.isEmpty()){content.addView(text("还没有训练动作。添加动作，或从切换方案中选择一个模板。",15,MUTED));gap(content,16);}
         for(int n=0;n<plan.size();n++){
@@ -162,31 +169,86 @@ public class MainActivity extends Activity {
     private void savePlan(){
         if(active()){toast("结束训练后再保存方案");return;}
         if(setsCount()==0){toast("至少添加一个训练动作");return;}
-        Panel panel=new Panel("LIBRARY / 我的方案","保存当前训练方案","为这份清单起个名字，下次直接开始");EditText name=input(panel.body,"方案名称（最多 24 字）","",false);
-        panel.body.addView(text("动作、组数与休息时长都会保存在本机。",13,MUTED));
+        String activeName=Store.activePlan(this);
+        Panel panel=new Panel("LIBRARY / 我的方案",activeName!=null?"另存为新方案":"保存当前训练方案",activeName!=null?"当前方案「"+activeName+"」的修改已自动保存；可另存为其他名称":"为这份清单起个名字，保存后修改将自动同步");EditText name=input(panel.body,"方案名称（最多 24 字）","",false);
+        panel.body.addView(text("动作、组数与休息时长都会保存在本机；成为当前方案后，后续参数修改会自动保存。",13,MUTED));
         LinearLayout controls=row();weighted(controls,button("取消",CARD,()->panel.dialog.dismiss()));weighted(controls,button("保存",ACCENT,()->{
-            String title=name.getText().toString().trim();if(title.isEmpty()||title.length()>24){fieldError(name,"请输入 1–24 字的方案名称");return;}
-            Runnable save=()->{try{Store.savePlan(this,title,plan);panel.dialog.dismiss();toast("方案已保存");}catch(JSONException error){toast("保存失败，请重试");}};
+            String title=name.getText().toString().trim();if(title.isEmpty()||title.length()>PlanBook.MAX_PLAN_NAME_LENGTH){fieldError(name,"请输入 1–24 字的方案名称");return;}
+            Runnable save=()->{try{Store.savePlan(this,title,plan);panel.dialog.dismiss();showPlan();toast("方案已保存，后续修改将自动保存");}catch(JSONException error){toast("保存失败，请重试");}};
             if(Store.plans(this).has(title))confirm("覆盖同名方案？","将替换「"+title+"」的动作与休息安排。", "覆盖",save);else save.run();
-        }));panel.footer.addView(controls);panel.show(410);
+        }));panel.footer.addView(controls);panel.show(420);
+    }
+    private void savePlanAndSwitch(String targetLabel,String suggestedName,String targetSavedName,String targetTemplateName,Panel chooser){
+        Panel panel=new Panel("LIBRARY / 保存并切换","保存当前修改","保存后将立即切换到「"+targetLabel+"」");
+        EditText name=input(panel.body,"方案名称（最多 24 字）",suggestedName,false);
+        panel.body.addView(text("保存后的方案会出现在「我的方案」中，今后修改参数会自动保存。",13,MUTED));
+        LinearLayout controls=row();weighted(controls,button("取消",CARD,()->panel.dialog.dismiss()));weighted(controls,button("保存并切换",ACCENT,()->{
+            String title=name.getText().toString().trim();if(title.isEmpty()||title.length()>PlanBook.MAX_PLAN_NAME_LENGTH){fieldError(name,"请输入 1–24 字的方案名称");return;}
+            Runnable commit=()->{
+                try{Store.savePlan(this,title,plan);}catch(JSONException error){toast("保存失败，请重试");return;}
+                if(applySwitch(targetSavedName,targetTemplateName)){panel.dialog.dismiss();chooser.dialog.dismiss();showPlan();toast("已保存「"+title+"」并切换方案");}
+                else{panel.dialog.dismiss();showPlan();}
+            };
+            if(Store.plans(this).has(title))confirm("覆盖同名方案？","将替换「"+title+"」的动作与休息安排，然后切换到「"+targetLabel+"」。","覆盖并切换",commit);else commit.run();
+        }));panel.footer.addView(controls);panel.show(440);
+    }
+    private boolean applySwitch(String targetSavedName,String targetTemplateName){
+        if(targetSavedName!=null){
+            try{plan=Store.switchToSavedPlan(this,targetSavedName);return true;}
+            catch(JSONException error){toast("方案读取失败");return false;}
+        }
+        plan=Store.switchToTemplate(this,targetTemplateName);return true;
+    }
+    private void handlePlanSelection(String targetLabel,String targetSavedName,String targetTemplateName,Panel chooser){
+        if(targetSavedName!=null){
+            try{Store.parse(Store.plans(this).getJSONArray(targetSavedName));}
+            catch(JSONException error){toast("方案读取失败");return;}
+        }
+        PlanBook book=Store.openBook(this);
+        if(targetSavedName!=null&&targetSavedName.equals(book.activePlan)){
+            if(!book.activeOutOfSync()){chooser.dialog.dismiss();toast("当前正在使用「"+book.activePlan+"」，修改会自动保存");return;}
+            confirm("恢复「"+book.activePlan+"」？","当前清单没有训练动作，将恢复「"+book.activePlan+"」上次保存的有效配置。","恢复方案",()->{
+                if(applySwitch(targetSavedName,null)){chooser.dialog.dismiss();showPlan();toast("已恢复「"+book.activePlan+"」");}
+            });
+            return;
+        }
+        if(book.hasUnsavedChanges()){
+            Panel panel=new Panel("CONFIRM / 未保存修改","当前修改尚未保存","");
+            TextView detail=text("你修改了当前清单的参数，但尚未保存为方案。直接切换到「"+targetLabel+"」会覆盖这些修改。",15,TEXT);
+            detail.setPadding(dp(16),dp(16),dp(16),dp(16));detail.setBackground(background(CARD,18));panel.body.addView(detail);
+            panel.footer.addView(button("保存为方案并切换",ACCENT,()->{panel.dialog.dismiss();savePlanAndSwitch(targetLabel,book.suggestedSaveName(),targetSavedName,targetTemplateName,chooser);}));gap(panel.footer,10);
+            LinearLayout controls=row();weighted(controls,button("取消",CARD,()->panel.dialog.dismiss()));weighted(controls,button("直接切换",CARD,()->{
+                if(applySwitch(targetSavedName,targetTemplateName)){panel.dialog.dismiss();chooser.dialog.dismiss();showPlan();}
+                else panel.dialog.dismiss();
+            }));panel.footer.addView(controls);panel.show(480);
+            return;
+        }
+        String message;
+        if(book.activePlan!=null&&setsCount()>0)message="将使用「"+targetLabel+"」。当前方案「"+book.activePlan+"」的修改已自动保存。"+(targetSavedName!=null?"切换后修改仍会自动保存。":"模板时长和组数可以自由编辑。");
+        else if(book.activePlan!=null)message="将使用「"+targetLabel+"」。当前清单没有训练动作，「"+book.activePlan+"」保留了上次的有效配置。";
+        else message="将使用「"+targetLabel+"」。"+(targetSavedName!=null?"切换到已保存方案后，后续修改会自动保存。":"模板时长和组数可以自由编辑。");
+        confirm("切换训练方案？",message,"使用方案",()->{if(applySwitch(targetSavedName,targetTemplateName)){chooser.dialog.dismiss();showPlan();}});
     }
     private void choosePlan(){
         if(active()){toast("结束训练后再切换方案");return;}
+        PlanBook book=Store.openBook(this);String activeName=book.activePlan,activeTemplate=book.activeTemplate;boolean unsaved=book.hasUnsavedChanges();
         JSONObject saved=Store.plans(this);List<String> names=new ArrayList<>();Iterator<String> keys=saved.keys();while(keys.hasNext())names.add(keys.next());Collections.sort(names);
-        List<String> labels=new ArrayList<>(Arrays.asList("模板 · 全身基础","模板 · 核心训练","模板 · 下肢训练"));for(String name:names)labels.add("已保存 · "+name);
-        Panel panel=new Panel("LIBRARY / 训练方案","选择训练方案","从模板或自己的方案中，选择今天的训练");
-        for(int n=0;n<labels.size();n++){
-            final int which=n;
-            if(n==0||n==3){panel.body.addView(text(n==0?"内置模板":"我的方案",12,MUTED));gap(panel.body,8);}
-            panel.body.addView(button(labels.get(n),CARD,()->{
-                List<Workout.Item> selected;
-                if(which==0)selected=Arrays.asList(new Workout.Item("平板支撑",45,3,20,60),new Workout.Item("深蹲",60,3,30,60),new Workout.Item("臀桥",45,3,20,0));
-                else if(which==1)selected=Arrays.asList(new Workout.Item("平板支撑",30,3,20,45),new Workout.Item("侧平板支撑",30,3,20,45),new Workout.Item("卷腹",30,3,20,0));
-                else if(which==2)selected=Arrays.asList(new Workout.Item("深蹲",45,3,30,60),new Workout.Item("弓步蹲",45,3,30,60),new Workout.Item("臀桥",45,3,20,0));
-                else try{selected=Store.parse(saved.getJSONArray(names.get(which-3)));}catch(JSONException error){toast("方案读取失败");return;}
-                final List<Workout.Item> replacement=new ArrayList<>(selected);
-                confirm("替换当前训练计划？","将使用「"+labels.get(which)+"」。当前清单如需保留，请先保存方案。模板时长和组数可以自由编辑。","使用方案",()->{plan=replacement;Store.save(this,plan);panel.dialog.dismiss();showPlan();});
-            }));gap(panel.body,10);
+        String subtitle=activeName!=null?"当前方案「"+activeName+"」的修改会自动保存":unsaved?"当前清单有未保存修改；切换时可先保存为方案":activeTemplate!=null?"当前为模板「"+activeTemplate+"」；保存为方案后修改将自动同步":"从模板或自己的方案中，选择今天的训练";
+        Panel panel=new Panel("LIBRARY / 训练方案","选择训练方案",subtitle);
+        panel.body.addView(text("内置模板",12,MUTED));gap(panel.body,8);
+        for(PlanBook.Template t:PlanBook.TEMPLATES){
+            String label=t.label();TextView itemBtn=button(label,CARD,()->handlePlanSelection(label,null,t.name,panel));
+            if(activeName==null&&!unsaved&&t.name.equals(activeTemplate))selectedCardStyle(itemBtn);
+            panel.body.addView(itemBtn);gap(panel.body,10);
+        }
+        panel.body.addView(text("我的方案",12,MUTED));gap(panel.body,8);
+        for(String savedName:names){
+            String label="已保存 · "+savedName;boolean isCurrent=savedName.equals(activeName);
+            TextView itemBtn=button(label,CARD,()->handlePlanSelection(label,savedName,null,panel));
+            if(isCurrent)selectedCardStyle(itemBtn);
+            panel.body.addView(itemBtn);
+            if(isCurrent){panel.body.addView(text(setsCount()>0?"当前方案 · 修改自动保存":"当前方案 · 添加动作后自动保存",12,setsCount()>0?ACCENT:ORANGE));gap(panel.body,6);}
+            else gap(panel.body,10);
         }
         if(names.isEmpty())panel.body.addView(text("保存当前清单后，就会出现在「我的方案」中。",13,MUTED));
         else{gap(panel.body,8);panel.body.addView(button("删除已保存方案",CARD,()->deletePlan(names,panel)));}
@@ -194,7 +256,7 @@ public class MainActivity extends Activity {
     }
     private void deletePlan(List<String> names,Panel chooser){
         Panel panel=new Panel("LIBRARY / 管理方案","删除哪个方案？","删除保存的方案，当前训练清单和记录会保留");
-        for(String name:names){panel.body.addView(button(name,CARD,()->confirm("删除「"+name+"」？","此操作无法撤销。当前训练清单和历史记录会保留。","删除",()->{Store.deletePlan(this,name);panel.dialog.dismiss();chooser.dialog.dismiss();toast("方案已删除");choosePlan();})));gap(panel.body,10);}
+        for(String name:names){panel.body.addView(button(name,CARD,()->confirm("删除「"+name+"」？","此操作无法撤销。当前训练清单和历史记录会保留。","删除",()->{Store.deletePlan(this,name);panel.dialog.dismiss();chooser.dialog.dismiss();showPlan();toast("方案已删除");choosePlan();})));gap(panel.body,10);}
         panel.footer.addView(button("取消",CARD,()->panel.dialog.dismiss()));panel.show(560);
     }
     private Dialog confirm(String title,String message,String actionLabel,Runnable action){return confirm(title,message,"取消",actionLabel,action);}
@@ -259,7 +321,7 @@ public class MainActivity extends Activity {
         if(!rest)form.addView(text("最后一个动作的大休息也会执行；不需要时设为 0。",12,MUTED));
         if(index>=0){
             gap(form,16);form.addView(text("调整项目",12,MUTED));gap(form,6);LinearLayout reorder=row();weighted(reorder,button("上移",CARD,()->{if(index>0){Collections.swap(plan,index,index-1);Store.save(this,plan);panel.dialog.dismiss();showPlan();}}));weighted(reorder,button("下移",CARD,()->{if(index<plan.size()-1){Collections.swap(plan,index,index+1);Store.save(this,plan);panel.dialog.dismiss();showPlan();}}));form.addView(reorder);gap(form,8);
-            LinearLayout actions=row();weighted(actions,button("复制",CARD,()->{Workout.Item copy=new Workout.Item(item.name,item.seconds,item.sets,item.smallRest,item.bigRest);copy.rest=item.rest;copy.big=item.big;copy.manual=item.manual;copy.repetitions=item.repetitions;plan.add(index+1,copy);Store.save(this,plan);panel.dialog.dismiss();showPlan();}));weighted(actions,button("删除",CARD,()->{plan.remove(index);Store.save(this,plan);panel.dialog.dismiss();showPlan();}));form.addView(actions);
+            LinearLayout actions=row();weighted(actions,button("复制",CARD,()->{plan.add(index+1,PlanBook.copy(item));Store.save(this,plan);panel.dialog.dismiss();showPlan();}));weighted(actions,button("删除",CARD,()->{plan.remove(index);Store.save(this,plan);panel.dialog.dismiss();showPlan();}));form.addView(actions);
         }
         LinearLayout controls=row();weighted(controls,button("取消",CARD,()->panel.dialog.dismiss()));weighted(controls,button("保存",ACCENT,()->{
             try{String title=name.getText().toString().trim();if(title.isEmpty()||title.length()>40){fieldError(name,"请输入 1–40 字的名称");return;}int value=number(duration,1,manual[0]?999:3600);Workout.Item updated=rest?Workout.Item.rest(title,value,restBig[0]):new Workout.Item(title,manual[0]?retainedNumber(values[0],item.seconds,3600):value,number(sets,1,99),number(small,0,3600),number(large,0,3600));updated.manual=manual[0];updated.repetitions=manual[0]?value:retainedNumber(values[1],item.repetitions,999);if(index>=0)plan.set(index,updated);else plan.add(updated);Store.save(this,plan);panel.dialog.dismiss();showPlan();}catch(IllegalArgumentException e){toast("请检查时长、次数和组数范围");}

@@ -308,5 +308,69 @@ public class AppTest {
             automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0);SystemClock.sleep(1500);if(auto)automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE);
         }
     }
+    @Test public void savedPlanEditsAutoSaveAcrossPlanSwitches()throws Exception{
+        try(ActivityScenario<MainActivity> a=ActivityScenario.launch(MainActivity.class)){
+            onView(withText("保存方案")).perform(click());
+            onView(withContentDescription("方案名称（最多 24 字）")).perform(scrollTo(),click());SystemClock.sleep(400);
+            onView(withContentDescription("方案名称（最多 24 字）")).perform(typeText("Plan A"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            onView(withText("保存")).perform(click());
+            onView(withText("当前方案 · Plan A · 修改自动保存")).check(matches(isDisplayed()));
+            onView(withText("另存方案")).check(matches(isDisplayed()));
+
+            onView(withText("平板支撑")).perform(click());
+            onView(withText("1分")).perform(scrollTo(),click());
+            onView(withText("保存")).perform(click());
+            assertEquals(60,Store.load(context).get(0).seconds);
+            assertEquals(60,Store.openBook(context).saved.get("Plan A").get(0).seconds);
+
+            onView(withText("切换方案")).perform(click());onView(withText("模板 · 下肢训练")).perform(click());onView(withText("使用方案")).perform(click());
+            assertNull(Store.activePlan(context));assertEquals(60,Store.openBook(context).saved.get("Plan A").get(0).seconds);
+
+            onView(withText("保存方案")).perform(click());
+            onView(withContentDescription("方案名称（最多 24 字）")).perform(scrollTo(),click());SystemClock.sleep(400);
+            onView(withContentDescription("方案名称（最多 24 字）")).perform(typeText("Plan B"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+            onView(withText("保存")).perform(click());
+            onView(withText("深蹲")).perform(click());
+            onView(withText("1分30秒")).perform(scrollTo(),click());
+            onView(withText("保存")).perform(click());
+            assertEquals(90,Store.openBook(context).saved.get("Plan B").get(0).seconds);
+
+            onView(withText("切换方案")).perform(click());onView(withText("已保存 · Plan A")).perform(scrollTo(),click());onView(withText("使用方案")).perform(click());
+            assertEquals("Plan A",Store.activePlan(context));assertEquals(60,Store.load(context).get(0).seconds);
+            assertEquals(90,Store.openBook(context).saved.get("Plan B").get(0).seconds);shot("25-active-plan-autosave");
+
+            onView(withText("切换方案")).perform(click());onView(withText("已保存 · Plan B")).perform(scrollTo(),click());onView(withText("使用方案")).perform(click());
+            assertEquals("Plan B",Store.activePlan(context));assertEquals(90,Store.load(context).get(0).seconds);
+
+            onView(withText("切换方案")).perform(click());onView(withText("删除已保存方案")).perform(scrollTo(),click());
+            onView(withText("Plan B")).perform(scrollTo(),click());onView(withText("删除")).perform(click());
+            onView(withText("取消")).perform(click());
+            assertNull(Store.activePlan(context));assertEquals(90,Store.load(context).get(0).seconds);
+            onView(withText("保存方案")).check(matches(isDisplayed()));
+        }
+    }
+    @Test public void unsavedTemplateEditsCanSaveBeforeSwitching()throws Exception{
+        try(ActivityScenario<MainActivity> a=ActivityScenario.launch(MainActivity.class)){
+            onView(withText("当前模板 · 全身基础 · 保存为方案后修改自动保存")).check(matches(isDisplayed()));
+            onView(withText("平板支撑")).perform(click());
+            onView(withText("1分")).perform(scrollTo(),click());
+            onView(withText("保存")).perform(click());
+            onView(withText("未保存的修改 · 点击保存方案，或在切换时保存")).check(matches(isDisplayed()));
+
+            onView(withText("切换方案")).perform(click());onView(withText("模板 · 下肢训练")).perform(click());
+            onView(withText("当前修改尚未保存")).check(matches(isDisplayed()));shot("26-unsaved-switch-guard");
+            onView(withText("保存为方案并切换")).perform(click());
+            onView(withContentDescription("方案名称（最多 24 字）")).check(matches(withText("全身基础")));
+            onView(withText("保存并切换")).perform(click());
+
+            assertTrue(Store.plans(context).has("全身基础"));
+            assertEquals(60,Store.openBook(context).saved.get("全身基础").get(0).seconds);
+            assertEquals("下肢训练",Store.activeTemplate(context));
+            assertEquals("深蹲",Store.load(context).get(0).name);
+
+            onView(withText("切换方案")).perform(click());onView(withText("已保存 · 全身基础")).perform(scrollTo(),click());onView(withText("使用方案")).perform(click());
+            assertEquals("全身基础",Store.activePlan(context));assertEquals(60,Store.load(context).get(0).seconds);
+        }
+    }
     @After public void cleanup(){InstrumentationRegistry.getInstrumentation().runOnMainSync(()->context.stopService(new Intent(context,TimerService.class)));}
 }

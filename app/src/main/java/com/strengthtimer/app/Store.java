@@ -15,21 +15,109 @@ final class Store {
         for(int n=0;n<a.length();n++) { JSONObject o=a.getJSONObject(n); Workout.Item i=new Workout.Item(o.getString("name"),o.getInt("seconds"),o.getInt("sets"),o.getInt("small"),o.getInt("large"));i.rest=o.optBoolean("rest");i.big=o.optBoolean("big");i.manual=!i.rest&&o.optBoolean("manual",false);i.repetitions=o.optInt("repetitions",12);list.add(i); }
         return list;
     }
-    static List<Workout.Item> load(Context c) {
-        try { String value=prefs(c).getString("plan",null);if(value!=null)return parse(new JSONArray(value)); }catch(Exception ignored){}
-        return new ArrayList<>(Arrays.asList(new Workout.Item("平板支撑",45,3,20,60),new Workout.Item("深蹲",60,3,30,60),new Workout.Item("臀桥",45,3,20,0)));
+    static PlanBook openBook(Context c) {
+        SharedPreferences p=prefs(c);
+        List<Workout.Item> current=null;
+        try {
+            String value=p.getString("plan",null);
+            if(value!=null) current=parse(new JSONArray(value));
+        } catch(Exception ignored) {}
+        Map<String,List<Workout.Item>> saved=new LinkedHashMap<>();
+        JSONObject raw=plans(c);
+        Iterator<String> keys=raw.keys();
+        while(keys.hasNext()) {
+            String k=keys.next();
+            try { saved.put(k,parse(raw.getJSONArray(k))); } catch(Exception ignored) {}
+        }
+        return PlanBook.open(current,saved,p.contains("active_plan"),p.getString("active_plan",""),p.getString("active_template",""));
     }
-    static void save(Context c,List<Workout.Item> list) { prefs(c).edit().putString("plan",items(list).toString()).apply(); }
+    static List<Workout.Item> load(Context c) { return PlanBook.copyList(openBook(c).current); }
+    static void save(Context c,List<Workout.Item> list) {
+        PlanBook book=openBook(c);
+        boolean synced=book.updateCurrent(list);
+        SharedPreferences.Editor ed=prefs(c).edit()
+                .putString("plan",items(book.current).toString())
+                .putString("active_plan",book.activePlan==null?"":book.activePlan)
+                .putString("active_template",book.activeTemplate==null?"":book.activeTemplate);
+        if(synced) {
+            try {
+                JSONObject saved=plans(c);
+                saved.put(book.activePlan,items(book.current));
+                ed.putString("plans",saved.toString());
+            } catch(JSONException ignored) {}
+        }
+        ed.apply();
+    }
     static JSONObject plans(Context c) {
         try { return new JSONObject(prefs(c).getString("plans","{}")); }
         catch(JSONException e) { return new JSONObject(); }
     }
     static void savePlan(Context c,String name,List<Workout.Item> list) throws JSONException {
-        JSONObject saved=plans(c);saved.put(name,items(list));prefs(c).edit().putString("plans",saved.toString()).apply();
+        PlanBook book=openBook(c);
+        book.saveAs(name,list);
+        JSONObject saved=plans(c);
+        saved.put(name,items(book.current));
+        prefs(c).edit()
+                .putString("plan",items(book.current).toString())
+                .putString("plans",saved.toString())
+                .putString("active_plan",name)
+                .putString("active_template","")
+                .apply();
+    }
+    static List<Workout.Item> switchToSavedPlan(Context c,String name) throws JSONException {
+        PlanBook book=openBook(c);
+        if(!book.saved.containsKey(name)) throw new JSONException("Missing plan: "+name);
+        String previous=book.activePlan;
+        boolean prevSynced=book.syncActive();
+        List<Workout.Item> prevItems=prevSynced&&previous!=null?PlanBook.copyList(book.saved.get(previous)):null;
+        List<Workout.Item> loaded=book.switchToSaved(name);
+        SharedPreferences.Editor ed=prefs(c).edit()
+                .putString("plan",items(loaded).toString())
+                .putString("active_plan",name)
+                .putString("active_template","");
+        if(prevItems!=null) {
+            try {
+                JSONObject saved=plans(c);
+                saved.put(previous,items(prevItems));
+                ed.putString("plans",saved.toString());
+            } catch(JSONException ignored) {}
+        }
+        ed.apply();
+        return loaded;
+    }
+    static List<Workout.Item> switchToTemplate(Context c,String templateName) {
+        PlanBook book=openBook(c);
+        String previous=book.activePlan;
+        boolean prevSynced=book.syncActive();
+        List<Workout.Item> prevItems=prevSynced&&previous!=null?PlanBook.copyList(book.saved.get(previous)):null;
+        List<Workout.Item> loaded=book.switchToTemplate(templateName);
+        SharedPreferences.Editor ed=prefs(c).edit()
+                .putString("plan",items(loaded).toString())
+                .putString("active_plan","")
+                .putString("active_template",templateName);
+        if(prevItems!=null) {
+            try {
+                JSONObject saved=plans(c);
+                saved.put(previous,items(prevItems));
+                ed.putString("plans",saved.toString());
+            } catch(JSONException ignored) {}
+        }
+        ed.apply();
+        return loaded;
     }
     static void deletePlan(Context c,String name) {
-        JSONObject saved=plans(c);saved.remove(name);prefs(c).edit().putString("plans",saved.toString()).apply();
+        PlanBook book=openBook(c);
+        book.deleteSaved(name);
+        JSONObject saved=plans(c);
+        saved.remove(name);
+        prefs(c).edit()
+                .putString("plans",saved.toString())
+                .putString("active_plan",book.activePlan==null?"":book.activePlan)
+                .putString("active_template",book.activeTemplate==null?"":book.activeTemplate)
+                .apply();
     }
+    static String activePlan(Context c) { return openBook(c).activePlan; }
+    static String activeTemplate(Context c) { return openBook(c).activeTemplate; }
     static synchronized JSONArray history(Context c) {
         try{
             JSONArray records=new JSONArray(prefs(c).getString("history","[]"));Set<String> ids=new HashSet<>();boolean changed=false;
